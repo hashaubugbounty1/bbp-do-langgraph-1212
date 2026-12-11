@@ -1,0 +1,2 @@
+BBP_MARKER = "BBP-LANGGRAPH-CLONE-1212"
+graph = None
